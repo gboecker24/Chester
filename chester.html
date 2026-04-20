@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Chester can control gravity</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    user-select: none;
+}
+
+body {
+    background: black;
+}
+
+canvas {
+    display: block;
+    position: fixed;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+}
+
+.ui {
+    position: fixed;
+    bottom: 20px;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    font-family: monospace;
+    font-weight: bold;
+    color: white;
+}
+
+button {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background: black;
+    border: 1px solid gray;
+    padding: 8px 20px;
+    color: white;
+}
+</style>
+</head>
+
+<body>
+<canvas id="gameCanvas"></canvas>
+<div class="ui">FEET:  <span id="scoreValue">0</span></div>
+<button id="resetButton">RESTART</button>
+
+<script>
+(function(){
+
+// setup
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const playerSprite = new Image();
+const obstacleSprite = new Image();
+playerSprite.src = 'chester.png';
+obstacleSprite.src = 'lobster.png';
+
+const meowSound = new Audio("meow.mp3");
+
+let playerSpriteLoaded = false;
+let obstacleSpriteLoaded = false;
+
+playerSprite.onload = () => playerSpriteLoaded = true;
+obstacleSprite.onload = () => obstacleSpriteLoaded = true;
+
+// starting stats
+let W, H, LANE_OFFSET;
+
+let player = {
+    x: 100,
+    y: 0,
+    width: 60,
+    height: 60,
+    isOnTop: true,
+    flipHorizontal: false
+};
+
+let obstacles = [];
+let score = 0;
+let gameOver = false;
+
+let scrollSpeed = 4.5; // (5 good)
+
+let spawnCounter = 0;
+let spawnDelay = 70; // (70 good)
+
+// blue background
+let hue = 210;
+let light = 35;
+let hueDir = 0.2;
+let lightDir = 0.3;
+
+// where the lanes are
+function getLaneY(isTop, height){
+    return isTop
+        ? LANE_OFFSET
+        : H - LANE_OFFSET - height;
+}
+
+// doesn't work well, but this is meant to keep it from breaking when you aren't in fullscreen
+function resizeCanvas(){
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+
+    LANE_OFFSET = Math.min(80, Math.max(40, H * 0.12));
+
+    player.x = Math.max(80, W * 0.12);
+    player.y = getLaneY(player.isOnTop, player.height);
+
+    obstacles.forEach(o => {
+        o.y = getLaneY(o.isOnTop, o.height);
+    });
+}
+
+// spawn lobsters
+function spawnObstacle(){
+    const isOnTop = Math.random() < 0.5;
+
+    obstacles.push({
+        x: W,
+        width: 60,
+        height: 55,
+        isOnTop,
+        y: getLaneY(isOnTop, 55)
+    });
+}
+// update lobsters
+function updateObstacles(){
+    obstacles.forEach(o => o.x -= scrollSpeed);
+    obstacles = obstacles.filter(o => o.x + o.width > 0);
+}
+// randomness of lobsters
+function handleSpawning(){
+    if(gameOver) return;
+
+    if(spawnCounter-- <= 0){
+        spawnObstacle();
+
+        // change for more spawning
+        spawnCounter = 4 + spawnDelay + Math.random() * 20;
+    }
+}
+
+// this was the point of the assignment
+function checkCollision(){
+    for(let o of obstacles){
+        if(
+            player.x < o.x + o.width &&
+            player.x + player.width > o.x &&
+            player.y < o.y + o.height &&
+            player.y + player.height > o.y
+        ){
+            return true;
+        }
+    }
+    return false;
+}
+
+// teleport chester
+function performTeleport(){
+    if(gameOver) return;
+
+    player.isOnTop = !player.isOnTop;
+    player.y = getLaneY(player.isOnTop, player.height);
+
+    player.flipHorizontal = !player.isOnTop;
+
+    playMeow();
+}
+// lol meow
+function playMeow() {
+    const sfx = meowSound.cloneNode();
+    sfx.playbackRate = 0.5 + Math.random() * 0.8;
+    sfx.play();
+}
+
+// score update and speed update
+function updateScore(){
+    if(gameOver) return;
+
+    score += 0.2;
+    document.getElementById('scoreValue').innerText = Math.floor(score);
+
+    scrollSpeed = Math.min(8, 4.5 + Math.floor(score / 400));
+}
+
+//reset
+function resetGame(){
+    score = 0;
+    gameOver = false;
+    scrollSpeed = 4.5;
+    obstacles = [];
+
+    player.isOnTop = true;
+    player.flipHorizontal = false;
+    player.y = getLaneY(true, player.height);
+
+    document.getElementById('scoreValue').innerText = 0;
+}
+
+// drawings
+function drawBackground(){
+    hue += hueDir;
+    light += lightDir;
+
+    if(hue > 240 || hue < 200) hueDir *= -1;
+    if(light > 45 || light < 25) lightDir *= -1;
+
+    ctx.fillStyle = `hsl(${hue},70%,${light}%)`;
+    ctx.fillRect(0,0,W,H);
+}
+// draw chester
+function drawPlayer(){
+    if(!playerSpriteLoaded) return;
+
+    ctx.save();
+
+    if(player.flipHorizontal){
+        ctx.translate(player.x + player.width/2, player.y + player.height/2);
+        ctx.scale(1,-1); // (-1,1) horizontal
+        ctx.translate(-(player.x + player.width/2), -(player.y + player.height/2));
+    }
+
+    ctx.drawImage(playerSprite, player.x, player.y, player.width, player.height);
+    ctx.restore();
+}
+// draw lobsters
+function drawObstacles(){
+    if(!obstacleSpriteLoaded) return;
+
+    obstacles.forEach(o => {
+        ctx.drawImage(obstacleSprite, o.x, o.y, o.width, o.height);
+    });
+}
+// game over
+function drawGameOver(){
+    if(!gameOver) return;
+
+    ctx.fillStyle = "white";
+    ctx.font = "36px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", W/2, H/2);
+}
+
+
+// update loops
+function gameLoop(){
+    if(!gameOver){
+        updateObstacles();
+        handleSpawning();
+
+        if(checkCollision()) gameOver = true;
+
+        updateScore();
+    }
+
+    drawBackground();
+    drawObstacles();
+    drawPlayer();
+    drawGameOver();
+
+    requestAnimationFrame(gameLoop);
+}
+
+// flip keys(space, up, w) and reset(r)
+function attachEvents(){
+    canvas.onclick = performTeleport;
+
+    canvas.ontouchstart = e => {
+        e.preventDefault();
+        performTeleport();
+    };
+
+    window.onkeydown = e => {
+        if(["Space","ArrowUp","KeyW"].includes(e.code)){
+            e.preventDefault();
+            performTeleport();
+        }
+        if(e.code === "KeyR") resetGame();
+    };
+}
+
+// init
+window.onresize = resizeCanvas;
+document.getElementById("resetButton").onclick = resetGame;
+
+function init(){
+    resizeCanvas();
+    resetGame();
+    attachEvents();
+
+    for(let i=0;i<2;i++){
+        spawnObstacle();
+        obstacles[i].x -= 180 * i;
+    }
+
+    spawnCounter = 30;
+    gameLoop();
+}
+
+init();
+
+})();
+</script>
